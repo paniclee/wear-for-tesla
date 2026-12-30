@@ -1,0 +1,48 @@
+name: Frunk APK
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Giack/wear-for-tesla
+          ref: v0.19.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c
+      - name: Patch (frunk/trunk tile, tap to run)
+        run: |
+          cat > patch.py <<'PY'
+          def sub(path, old, new):
+              s = open(path, encoding="utf-8").read()
+              assert s.count(old) == 1, (path, old)
+              open(path, "w", encoding="utf-8").write(s.replace(old, new))
+          src = "android/wear/src/main/kotlin/dev/giack/teslawear/"
+          sub("android/core/src/main/kotlin/dev/giack/teslawear/core/TileCommands.kt",
+              "QuickAction.LOCK, QuickAction.CLIMATE, QuickAction.FRUNK, QuickAction.CHARGE_PORT,",
+              "QuickAction.FRUNK, QuickAction.TRUNK,")
+          sub(src + "tile/CarTileLayout.kt",
+              "ActionBuilders.AndroidStringExtra.Builder().setValue(action.name).build())",
+              "ActionBuilders.AndroidStringExtra.Builder().setValue(action.name).build())\n        if (action == QuickAction.FRUNK || action == QuickAction.TRUNK) {\n            activity.addKeyToExtraMapping(\"tap\", ActionBuilders.AndroidStringExtra.Builder().setValue(\"1\").build())\n        }")
+          c = src + "confirm/ConfirmActivity.kt"
+          sub(c, "explicit: VehicleCommand? = null,\n) : AndroidViewModel(app) {",
+                 "explicit: VehicleCommand? = null,\n    tap: Boolean = false,\n) : AndroidViewModel(app) {")
+          sub(c, "init { viewModelScope.launch { controller.resolve() } }",
+                 "init { viewModelScope.launch { controller.resolve(); if (tap) controller.confirm() } }")
+          sub(c, "setContent {\n",
+                 "val tap = !armMode && explicit == null && intent.getStringExtra(\"tap\") == \"1\" &&\n            (action == QuickAction.FRUNK || action == QuickAction.TRUNK)\n        setContent {\n")
+          sub(c, "ConfirmViewModel(application, action, explicit) }",
+                 "ConfirmViewModel(application, action, explicit, tap) }")
+          PY
+          python3 patch.py
+      - run: ./gradlew :wear:assemblePublicRelease
+        working-directory: android
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: frunk-apk
+          path: android/wear/build/outputs/apk/public/release/*.apk
