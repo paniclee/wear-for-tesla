@@ -38,6 +38,33 @@ jobs:
                  "val tap = !armMode && explicit == null && intent.getStringExtra(\"tap\") == \"1\" &&\n            (action == QuickAction.FRUNK || action == QuickAction.TRUNK)\n        setContent {\n")
           sub(c, "ConfirmViewModel(application, action, explicit) }",
                  "ConfirmViewModel(application, action, explicit, tap) }")
+          m = "android/wear/src/main/AndroidManifest.xml"
+          sub(m, "</application>", """    <activity android:name=".FrunkActivity" android:exported="true" android:label="프렁크"
+                      android:taskAffinity="" android:excludeFromRecents="true"
+                      android:theme="@android:style/Theme.NoDisplay">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>""")
+          open(src + "FrunkActivity.kt", "w", encoding="utf-8").write("""package dev.giack.teslawear
+
+          import android.app.Activity
+          import android.os.Bundle
+          import dev.giack.teslawear.confirm.ConfirmActivity
+          import dev.giack.teslawear.core.QuickAction
+
+          class FrunkActivity : Activity() {
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  if (savedInstanceState == null) {
+                      startActivity(ConfirmActivity.intent(this, QuickAction.FRUNK).putExtra("tap", "1"))
+                  }
+                  finish()
+              }
+          }
+          """)
           PY
           python3 patch.py
       - run: ./gradlew :wear:assemblePublicRelease
